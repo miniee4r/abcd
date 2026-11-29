@@ -30,9 +30,9 @@ export default function App() {
 
   const loadData = useCallback(async () => {
     setLoading(true)
-    const coords = await getCurrentCoords()
-    setLocation({ lat: coords.lat, lon: coords.lon, name: `GPS: ${coords.lat.toFixed(2)}, ${coords.lon.toFixed(2)}` })
-    const data = await fetchAirQuality(coords.lat, coords.lon)
+    const loc = await getCurrentCoords()
+    setLocation({ lat: loc.lat, lon: loc.lon, name: loc.name })
+    const data = await fetchAirQuality(loc.lat, loc.lon)
     setReadings(data)
     setLoading(false)
   }, [])
@@ -46,12 +46,9 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    // Initial fetch with default location
-    fetchAirQuality(location.lat, location.lon).then((data) => {
-      setReadings(data)
-      setLoading(false)
-    })
-  }, [])
+    // Initial fetch automatically detects user locality & live AQI
+    loadData()
+  }, [loadData])
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'dashboard', label: 'Air Quality' },

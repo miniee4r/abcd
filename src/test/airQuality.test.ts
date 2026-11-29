@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { categorizeUsAqi, aqiColor, generateMockReadings } from '../api/airQuality'
+import { categorizeUsAqi, aqiColor, generateMockReadings, getCurrentHourReading } from '../api/airQuality'
 import { AirQualityResponseSchema } from '../api/types'
 
 // ─── categorizeUsAqi — O(1) boundary tests ────────────────────────────────────
@@ -89,5 +89,22 @@ describe('AirQualityResponseSchema', () => {
       },
     }
     expect(AirQualityResponseSchema.safeParse(sparse).success).toBe(true)
+  })
+})
+
+// ─── getCurrentHourReading — returns closest hourly reading ──────────────────
+describe('getCurrentHourReading', () => {
+  it('returns null for empty array', () => {
+    expect(getCurrentHourReading([])).toBeNull()
+  })
+
+  it('selects reading closest to current time', () => {
+    const readings = generateMockReadings(28.6, 77.2)
+    const current = getCurrentHourReading(readings)
+    expect(current).not.toBeNull()
+    expect(current?.usAqi).toBeGreaterThanOrEqual(0)
+    // Closest time difference should be <= 1 hour (3600000ms)
+    const diff = Math.abs(new Date(current!.time).getTime() - Date.now())
+    expect(diff).toBeLessThanOrEqual(3600000)
   })
 })

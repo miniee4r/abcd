@@ -216,7 +216,26 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
-  // 5. Static files serving (if dist exists for production)
+  // 5. Reverse geocoding proxy
+  if (pathname === '/api/reverse-geocode') {
+    const lat = parsedUrl.searchParams.get('lat')
+    const lon = parsedUrl.searchParams.get('lon')
+    try {
+      const url = lat && lon
+        ? `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
+        : `https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en`
+      const response = await fetch(url)
+      const data = await response.json()
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(data))
+    } catch (err) {
+      res.writeHead(500, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify({ error: err.message }))
+    }
+    return
+  }
+
+  // 6. Static files serving (if dist exists for production)
   const distDir = path.join(ROOT_DIR, 'dist')
   if (fs.existsSync(distDir)) {
     let filePath = path.join(distDir, pathname === '/' ? 'index.html' : pathname)

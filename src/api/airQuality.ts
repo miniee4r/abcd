@@ -99,19 +99,82 @@ export function generateMockReadings(lat: number, _lon: number): AqiReading[] {
   })
 }
 
-// ─── Get user's current coordinates — O(1) ───────────────────────────────────
-export function getCurrentCoords(): Promise<{ lat: number; lon: number }> {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) {
-      resolve({ lat: 28.6139, lon: 77.2090 }) // Default: New Delhi
-      return
+// ─── Reverse geocode coordinates to human locality name ─────────────────────
+export async function reverseGeocode(lat: number, lon: number): Promise<string> {
+  // 1. Try backend proxy
+  try {
+    const res = await fetch(`/api/reverse-geocode?lat=${lat}&lon=${lon}`)
+    if (res.ok) {
+      const d = await res.json()
+      const parts = [d.locality, d.city || d.principalSubdivision, d.countryName].filter(Boolean)
+      const unique = parts.filter((item, index) => parts.indexOf(item) === index)
+      if (unique.length > 0) return unique.join(', ')
     }
-    navigator.geolocation.getCurrentPosition(
-      (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
-      () => resolve({ lat: 28.6139, lon: 77.2090 }),
-      { timeout: 5000 }
-    )
-  })
+  } catch {
+    // fallback
+  }
+
+  // 2. Direct client BigDataCloud reverse geocode
+  try {
+    const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`)
+    if (res.ok) {
+      const d = await res.json()
+      const parts = [d.locality, d.city || d.principalSubdivision, d.countryName].filter(Boolean)
+      const unique = parts.filter((item, index) => parts.indexOf(item) === index)
+      if (unique.length > 0) return unique.join(', ')
+    }
+  } catch {
+    // fallback
+  }
+
+  return `${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E`
+}
+
+// ─── IP Geolocation Fallback (Zero Permission Prompts) ───────────────────────
+export async function detectLocationViaIp(): Promise<{ lat: number; lon: number; name: string } | null> {
+  try {
+    const res = await fetch('https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en')
+    if (res.ok) {
+      const d = await res.json()
+      if (typeof d.latitude === 'number' && typeof d.longitude === 'number') {
+        const parts = [d.locality, d.city || d.principalSubdivision, d.countryName].filter(Boolean)
+        const unique = parts.filter((item, index) => parts.indexOf(item) === index)
+        const name = unique.length > 0 ? unique.join(', ') : `${d.latitude.toFixed(2)}°N, ${d.longitude.toFixed(2)}°E`
+        return { lat: d.latitude, lon: d.longitude, name }
+      }
+    }
+  } catch {
+    // fallback
+  }
+  return null
+}
+
+// ─── 3-Tier Bulletproof Location Detector ─────────────────────────────────────
+export async function getCurrentCoords(): Promise<{ lat: number; lon: number; name: string }> {
+  // Tier 1: Browser GPS
+  if (typeof navigator !== 'undefined' && navigator.geolocation) {
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          timeout: 4000,
+          maximumAge: 60000,
+          enableHighAccuracy: false,
+        })
+      })
+      const { latitude, longitude } = pos.coords
+      const name = await reverseGeocode(latitude, longitude)
+      return { lat: latitude, lon: longitude, name }
+    } catch {
+      // User denied or timeout — proceed to Tier 2
+    }
+  }
+
+  // Tier 2: IP Geolocation
+  const ipLoc = await detectLocationViaIp()
+  if (ipLoc) return ipLoc
+
+  // Tier 3: Curated Baseline (New Delhi)
+  return { lat: 28.6139, lon: 77.2090, name: 'New Delhi, India' }
 }
 
 // ─── Popular global cities with worldwide coverage ───────────────────────────
