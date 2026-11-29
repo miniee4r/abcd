@@ -1,5 +1,15 @@
 import { useState, useEffect, useRef } from 'react'
 import { POPULAR_CITIES, searchGlobalCities, isValidCityQuery } from '../api/airQuality'
+import {
+  PinIcon,
+  GpsIcon,
+  RefreshIcon,
+  SearchIcon,
+  InfoIcon,
+  CloseIcon,
+  AlertTriangleIcon,
+  SparklesIcon,
+} from './Icons'
 
 interface HeaderProps {
   location: string
@@ -17,12 +27,17 @@ export default function Header({
   loading,
 }: HeaderProps) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Array<{ name: string; country: string; admin1?: string; lat: number; lon: number; population?: number }>>([])
+  const [results, setResults] = useState<
+    Array<{ name: string; country: string; admin1?: string; lat: number; lon: number; population?: number }>
+  >([])
   const [searching, setSearching] = useState(false)
   const [showDropdown, setShowDropdown] = useState(false)
   const [inputError, setInputError] = useState<string | null>(null)
   const [showSourcesModal, setShowSourcesModal] = useState(false)
+
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const sourcesTriggerRef = useRef<HTMLButtonElement>(null)
+  const modalCloseRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     setInputError(null)
@@ -40,15 +55,27 @@ export default function Header({
       return
     }
 
+    const controller = new AbortController()
     const timer = setTimeout(async () => {
       setSearching(true)
-      const res = await searchGlobalCities(query)
-      setResults(res)
-      setSearching(false)
-      setShowDropdown(true)
+      try {
+        const res = await searchGlobalCities(query, controller.signal)
+        if (!controller.signal.aborted) {
+          setResults(res)
+          setSearching(false)
+          setShowDropdown(true)
+        }
+      } catch (err) {
+        if (!(err instanceof Error && err.name === 'AbortError')) {
+          setSearching(false)
+        }
+      }
     }, 250)
 
-    return () => clearTimeout(timer)
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
   }, [query])
 
   useEffect(() => {
@@ -60,6 +87,25 @@ export default function Header({
     document.addEventListener('mousedown', handleClickOutside)
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
+
+  // Accessible modal lifecycle: focus close button on open, Escape to close, restore focus
+  useEffect(() => {
+    if (!showSourcesModal) return
+    modalCloseRef.current?.focus()
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSourcesModal(false)
+        sourcesTriggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [showSourcesModal])
+
+  const closeSourcesModal = () => {
+    setShowSourcesModal(false)
+    sourcesTriggerRef.current?.focus()
+  }
 
   const handleSelectCity = (city: { name: string; admin1?: string; country: string; lat: number; lon: number }) => {
     onSelectCity({
@@ -89,9 +135,13 @@ export default function Header({
   return (
     <header
       style={{
-        background: 'var(--bg-1)',
+        background: 'rgba(12, 20, 39, 0.92)',
+        backdropFilter: 'blur(12px)',
         borderBottom: '1px solid var(--border)',
-        padding: '0.75rem 1.5rem',
+        padding: '0.85rem 1.5rem',
+        position: 'sticky',
+        top: 0,
+        zIndex: 50,
       }}
     >
       <div
@@ -100,55 +150,76 @@ export default function Header({
           margin: '0 auto',
           display: 'flex',
           flexDirection: 'column',
-          gap: '0.75rem',
+          gap: '0.8rem',
         }}
       >
         {/* Top bar */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
-              <circle cx="14" cy="14" r="13" stroke="#3b82f6" strokeWidth="1.5" />
-              <path d="M14 4 L18 14 L14 12 L10 14 Z" fill="#3b82f6" />
-              <path d="M14 24 L10 14 L14 16 L18 14 Z" fill="#3b82f640" />
+            <svg width="30" height="30" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+              <circle cx="14" cy="14" r="12.5" stroke="#3b82f6" strokeWidth="1.5" />
+              <path d="M14 4.5 L18 14 L14 12 L10 14 Z" fill="#60a5fa" />
+              <path d="M14 23.5 L10 14 L14 16 L18 14 Z" fill="rgba(59, 130, 246, 0.3)" />
               <circle cx="14" cy="14" r="2" fill="#3b82f6" />
             </svg>
             <div>
-              <h1 style={{ fontSize: '1.15rem', fontWeight: 700, lineHeight: 1.2 }}>AeroVane</h1>
-              <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', letterSpacing: '0.05em' }}>
-                GLOBAL WINTER SMOG & AIR QUALITY ASSISTANT
+              <h1 style={{ fontSize: '1.15rem', fontWeight: 700, lineHeight: 1.15 }}>AeroVane</h1>
+              <p style={{ fontSize: '0.7rem', color: 'var(--text-muted)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>
+                Urban Winter Smog & Air Safety
               </p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.85rem', color: 'var(--text-primary)', fontWeight: 500, background: 'var(--bg-2)', padding: '0.3rem 0.75rem', borderRadius: 20, border: '1px solid var(--border)' }}>
-              📍 {location}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                fontSize: '0.83rem',
+                color: 'var(--text-primary)',
+                fontWeight: 500,
+                background: 'var(--bg-2)',
+                padding: '0.38rem 0.8rem',
+                borderRadius: 20,
+                border: '1px solid var(--border)',
+              }}
+            >
+              <PinIcon style={{ color: 'var(--accent-bright)' }} />
+              {location}
             </span>
+
             <button
+              type="button"
               onClick={onUseGps}
               className="btn btn-ghost"
-              aria-label="Detect my GPS location"
               disabled={loading}
               style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
             >
-              🎯 My Location
+              <GpsIcon />
+              My Location
             </button>
+
             <button
+              type="button"
               onClick={onRefresh}
               className="btn btn-ghost"
-              aria-label="Refresh air quality data"
               disabled={loading}
               style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
             >
-              {loading ? '⟳ Loading…' : '⟳ Refresh'}
+              <RefreshIcon className={loading ? 'spin' : undefined} />
+              {loading ? 'Updating…' : 'Refresh'}
             </button>
+
             <button
+              ref={sourcesTriggerRef}
+              type="button"
               onClick={() => setShowSourcesModal(true)}
               className="btn btn-ghost"
-              aria-label="View API data sources"
-              style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem', color: '#60a5fa', borderColor: '#3b82f640' }}
+              style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem', color: 'var(--accent-bright)' }}
             >
-              ℹ️ Data Sources
+              <InfoIcon />
+              Data Sources
             </button>
           </div>
         </div>
@@ -157,20 +228,30 @@ export default function Header({
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', position: 'relative' }} ref={dropdownRef}>
           <div style={{ flex: '1 1 300px', position: 'relative' }}>
             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <SearchIcon
+                style={{
+                  position: 'absolute',
+                  left: 11,
+                  color: 'var(--text-muted)',
+                  pointerEvents: 'none',
+                }}
+              />
               <input
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onFocus={() => query.trim().length >= 2 && setShowDropdown(true)}
                 onKeyDown={handleKeyDown}
-                placeholder="🔍 Search verified global cities (e.g. Alandi, Pune, London, Tokyo)..."
+                placeholder="Search any verified city worldwide (e.g. Alandi, Pune, London, Tokyo)..."
                 aria-label="Search city anywhere in the world"
+                aria-invalid={Boolean(inputError)}
                 style={{
                   width: '100%',
+                  minHeight: 38,
                   background: 'var(--bg-2)',
-                  border: inputError ? '1px solid #ef4444' : '1px solid var(--border)',
+                  border: inputError ? '1px solid var(--unhealthy)' : '1px solid var(--border)',
                   borderRadius: 'var(--radius-sm)',
-                  padding: '0.45rem 2rem 0.45rem 0.75rem',
+                  padding: '0.45rem 2.1rem 0.45rem 2.15rem',
                   color: 'var(--text-primary)',
                   fontFamily: 'var(--font)',
                   fontSize: '0.85rem',
@@ -179,74 +260,89 @@ export default function Header({
               {query && (
                 <button
                   type="button"
-                  onClick={() => { setQuery(''); setResults([]); setInputError(null); setShowDropdown(false) }}
+                  onClick={() => {
+                    setQuery('')
+                    setResults([])
+                    setInputError(null)
+                    setShowDropdown(false)
+                  }}
                   aria-label="Clear city search query"
                   style={{
                     position: 'absolute',
-                    right: 8,
+                    right: 6,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: 26,
+                    height: 26,
                     background: 'transparent',
                     border: 'none',
+                    borderRadius: 6,
                     color: 'var(--text-muted)',
                     cursor: 'pointer',
-                    fontSize: '0.85rem',
-                    padding: '2px 6px',
                   }}
                 >
-                  ✕
+                  <CloseIcon />
                 </button>
               )}
             </div>
 
-            {/* Error Message for invalid / garbage submission */}
             {inputError && (
-              <p style={{ margin: '4px 0 0', fontSize: '0.75rem', color: '#ef4444' }}>
-                ⚠️ {inputError}
+              <p role="alert" style={{ margin: '5px 0 0', fontSize: '0.78rem', color: '#fca5a5', display: 'flex', alignItems: 'center', gap: 5 }}>
+                <AlertTriangleIcon width={14} height={14} />
+                {inputError}
               </p>
             )}
 
             {/* Autocomplete Dropdown */}
             {showDropdown && query.trim().length >= 2 && (
               <div
+                role="region"
+                aria-label="City search results"
                 style={{
                   position: 'absolute',
                   top: '100%',
                   left: 0,
                   right: 0,
-                  marginTop: 4,
+                  marginTop: 6,
                   background: 'var(--bg-card)',
-                  border: '1px solid var(--border)',
+                  border: '1px solid var(--border-strong)',
                   borderRadius: 'var(--radius-sm)',
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
+                  boxShadow: 'var(--shadow-card)',
                   zIndex: 100,
-                  maxHeight: 240,
+                  maxHeight: 260,
                   overflowY: 'auto',
                 }}
               >
                 {searching ? (
-                  <div style={{ padding: '0.75rem', color: 'var(--text-muted)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span className="spinner" style={{ width: 14, height: 14 }} />
+                  <div style={{ padding: '0.75rem 1rem', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
                     Searching verified global database…
                   </div>
                 ) : !isValidCityQuery(query) ? (
-                  <div style={{ padding: '0.75rem', color: '#ef4444', fontSize: '0.8rem', background: '#ef444415' }}>
-                    ⚠️ Please enter a valid geographic name with letters (e.g., Alandi, Mumbai, New York).
+                  <div style={{ padding: '0.75rem 1rem', color: '#fca5a5', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <AlertTriangleIcon width={15} height={15} />
+                    Enter a valid geographic city name with letters (e.g. Alandi, Mumbai, Tokyo).
                   </div>
                 ) : results.length === 0 ? (
-                  <div style={{ padding: '0.75rem', color: '#f87171', fontSize: '0.8rem', background: '#ef444410' }}>
-                    ❌ No verified city found for "<strong>{query}</strong>". Please check spelling or select from quick picks below.
+                  <div style={{ padding: '0.75rem 1rem', color: '#fca5a5', fontSize: '0.82rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <AlertTriangleIcon width={15} height={15} />
+                    <span>
+                      No verified city found for <strong>&ldquo;{query}&rdquo;</strong>. Try another spelling or a quick pick.
+                    </span>
                   </div>
                 ) : (
                   results.map((city, idx) => (
                     <button
                       key={`${city.lat}-${city.lon}-${idx}`}
+                      type="button"
                       onClick={() => handleSelectCity(city)}
                       style={{
                         width: '100%',
                         textAlign: 'left',
                         background: 'transparent',
                         border: 'none',
-                        borderBottom: '1px solid var(--border)',
-                        padding: '0.5rem 0.75rem',
+                        borderBottom: idx < results.length - 1 ? '1px solid var(--border)' : 'none',
+                        padding: '0.55rem 0.85rem',
                         color: 'var(--text-primary)',
                         cursor: 'pointer',
                         fontSize: '0.85rem',
@@ -259,14 +355,30 @@ export default function Header({
                       onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
                     >
                       <span>
-                        <strong>{city.name}</strong>{city.admin1 ? `, ${city.admin1}` : ''}, {city.country}
+                        <strong>{city.name}</strong>
+                        {city.admin1 ? `, ${city.admin1}` : ''}, {city.country}
                         {city.population ? (
-                          <span style={{ marginLeft: 6, fontSize: '0.72rem', color: '#60a5fa', background: '#3b82f620', padding: '0.1rem 0.45rem', borderRadius: 10, fontWeight: 500 }}>
-                            {city.population >= 1_000_000 ? `${(city.population / 1_000_000).toFixed(1)}M` : `${Math.round(city.population / 1_000)}k`}
+                          <span
+                            className="tabular"
+                            style={{
+                              marginLeft: 8,
+                              fontSize: '0.72rem',
+                              color: 'var(--accent-bright)',
+                              background: 'var(--accent-glow)',
+                              padding: '0.1rem 0.45rem',
+                              borderRadius: 10,
+                              fontWeight: 600,
+                            }}
+                          >
+                            {city.population >= 1_000_000
+                              ? `${(city.population / 1_000_000).toFixed(1)}M`
+                              : `${Math.round(city.population / 1_000)}k`}
                           </span>
                         ) : null}
                       </span>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{city.lat.toFixed(2)}, {city.lon.toFixed(2)}</span>
+                      <span className="tabular" style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        {city.lat.toFixed(2)}, {city.lon.toFixed(2)}
+                      </span>
                     </button>
                   ))
                 )}
@@ -275,14 +387,15 @@ export default function Header({
           </div>
 
           {/* Quick city pills */}
-          <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Quick picks:</span>
+          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className="label" style={{ marginRight: 2 }}>Quick picks</span>
             {POPULAR_CITIES.map((c) => (
               <button
                 key={c.name}
+                type="button"
                 onClick={() => onSelectCity({ name: `${c.name}, ${c.country}`, lat: c.lat, lon: c.lon })}
                 className="btn btn-ghost"
-                style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem', borderRadius: 14 }}
+                style={{ fontSize: '0.76rem', minHeight: 30, padding: '0.2rem 0.6rem', borderRadius: 16 }}
               >
                 {c.name}
               </button>
@@ -300,92 +413,84 @@ export default function Header({
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0, 0, 0, 0.75)',
+            background: 'rgba(4, 7, 16, 0.78)',
+            backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 1000,
             padding: '1rem',
           }}
-          onClick={() => setShowSourcesModal(false)}
+          onClick={closeSourcesModal}
         >
           <div
+            className="panel-enter"
             onClick={(e) => e.stopPropagation()}
             style={{
               background: 'var(--bg-1)',
-              border: '1px solid var(--border)',
+              border: '1px solid var(--border-strong)',
               borderRadius: 'var(--radius)',
-              maxWidth: 580,
+              maxWidth: 560,
               width: '100%',
               padding: '1.5rem',
-              boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
+              boxShadow: 'var(--shadow-card)',
               maxHeight: '90vh',
               overflowY: 'auto',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h2 id="sources-modal-title" style={{ fontSize: '1.15rem', fontWeight: 700, margin: 0 }}>
-                🌍 Real-Time Data Sources & Provenance
+              <h2 id="sources-modal-title" style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <InfoIcon style={{ color: 'var(--accent-bright)' }} />
+                Real-Time Data Sources
               </h2>
               <button
-                onClick={() => setShowSourcesModal(false)}
+                ref={modalCloseRef}
+                type="button"
+                onClick={closeSourcesModal}
                 className="btn btn-ghost"
-                aria-label="Close modal"
-                style={{ fontSize: '1rem', padding: '0.2rem 0.5rem' }}
+                aria-label="Close data sources dialog"
+                style={{ padding: '0.3rem 0.55rem' }}
               >
-                ✕
+                <CloseIcon />
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              <div style={{ background: 'var(--bg-2)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
-                <h3 style={{ color: '#60a5fa', fontSize: '0.9rem', marginBottom: 4 }}>1. Real-Time Air Quality & Dispersion (AQI)</h3>
-                <p style={{ margin: '0 0 6px' }}>
-                  <strong>Provider:</strong> Open-Meteo Air Quality API
-                </p>
-                <p style={{ margin: 0 }}>
-                  <strong>Scientific Foundation:</strong> European Union Copernicus Atmosphere Monitoring Service (CAMS), European Environment Agency (EEA), and NOAA GFS Atmospheric Chemical & Aerosol Dispersion Model. Delivers hourly readings for PM2.5, PM10, NO₂, SO₂, CO, and US AQI calibrated to EPA breakpoints.
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              <div style={{ background: 'var(--bg-2)', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
+                <h3 style={{ color: 'var(--accent-bright)' }}>1. Air Quality Telemetry & Forecasts</h3>
+                <p className="prose">
+                  <strong>Open-Meteo Air Quality API</strong> backed by European Union <strong>Copernicus (CAMS)</strong> and <strong>NOAA GFS</strong> atmospheric chemical dispersion models. Delivers hourly PM2.5, PM10, NO₂, SO₂, CO, US AQI, and EU AQI.
                 </p>
               </div>
 
-              <div style={{ background: 'var(--bg-2)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
-                <h3 style={{ color: '#34d399', fontSize: '0.9rem', marginBottom: 4 }}>2. Global City Search & Population Ranking</h3>
-                <p style={{ margin: '0 0 6px' }}>
-                  <strong>Provider:</strong> Open-Meteo Geocoding API & GeoNames
-                </p>
-                <p style={{ margin: 0 }}>
-                  Queries real-world geographic coordinates with population metadata. Filters out unverified entries and ranks results by verified municipal populations.
+              <div style={{ background: 'var(--bg-2)', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
+                <h3 style={{ color: 'var(--good)' }}>2. Global City Search & Coordinates</h3>
+                <p className="prose">
+                  <strong>Open-Meteo Geocoding API & GeoNames</strong> sorted deterministically by verified municipal population.
                 </p>
               </div>
 
-              <div style={{ background: 'var(--bg-2)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
-                <h3 style={{ color: '#f59e0b', fontSize: '0.9rem', marginBottom: 4 }}>3. Reverse Geocoding & Local Municipality</h3>
-                <p style={{ margin: '0 0 6px' }}>
-                  <strong>Provider:</strong> OpenStreetMap Nominatim
-                </p>
-                <p style={{ margin: 0 }}>
-                  High-resolution crowd-verified administrative boundaries with hierarchical mapping (Village $\to$ Town $\to$ Municipal Council $\to$ Suburb $\to$ District) and subdistrict normalization.
+              <div style={{ background: 'var(--bg-2)', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
+                <h3 style={{ color: 'var(--moderate)' }}>3. Locality Hierarchy & Reverse Geocoding</h3>
+                <p className="prose">
+                  <strong>OpenStreetMap Nominatim</strong> resolving municipal towns, villages, suburbs, and districts accurately (with BigDataCloud fallback).
                 </p>
               </div>
 
-              <div style={{ background: 'var(--bg-2)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
-                <h3 style={{ color: '#a78bfa', fontSize: '0.9rem', marginBottom: 4 }}>4. AI Air Quality Safety Advisor</h3>
-                <p style={{ margin: '0 0 6px' }}>
-                  <strong>Provider:</strong> Google Gemini API (<code>gemini-3.5-flash</code>)
-                </p>
-                <p style={{ margin: 0 }}>
-                  Official Google Generative AI integration configured with EPA & WHO health guidelines, actionable indoor air quality mitigation advice, and medical safety guardrails.
+              <div style={{ background: 'var(--bg-2)', padding: '0.85rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border)' }}>
+                <h3 style={{ color: '#c084fc', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <SparklesIcon width={15} height={15} />
+                  4. AI Air Safety Advisor
+                </h3>
+                <p className="prose">
+                  <strong>Google Gemini (gemini-3.5-flash)</strong> via the official <code>@google/genai</code> SDK, calibrated to EPA and WHO safety guardrails.
                 </p>
               </div>
             </div>
 
             <div style={{ marginTop: '1.25rem', textAlign: 'right' }}>
-              <button
-                onClick={() => setShowSourcesModal(false)}
-                className="btn btn-primary"
-                style={{ padding: '0.4rem 1rem', fontSize: '0.85rem' }}
-              >
-                Close & Return
+              <button type="button" onClick={closeSourcesModal} className="btn btn-primary">
+                Close
               </button>
             </div>
           </div>

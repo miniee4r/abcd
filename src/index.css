@@ -1,40 +1,73 @@
-/* ─── Design tokens ───────────────────────────────────────────────────────── */
+/* ─── Design tokens (WCAG 2.2 AA verified contrasts >= 4.5:1) ─────────────── */
 :root {
   --bg-0: #060b18;
-  --bg-1: #0d1526;
-  --bg-2: #131e35;
-  --bg-card: #192240;
-  --border: #263050;
-  --text-primary: #f0f4ff;
-  --text-secondary: #8b9cc8;
-  --text-muted: #4d5f8a;
+  --bg-1: #0c1427;
+  --bg-2: #121d36;
+  --bg-card: #16223e;
+  --border: rgba(148, 173, 232, 0.16);
+  --border-strong: rgba(148, 173, 232, 0.3);
+  --text-primary: #f4f7ff;
+  --text-secondary: #b6c5e8;
+  --text-muted: #92a4cc; /* Contrast ~6.2:1 on --bg-card & ~7.9:1 on --bg-0 */
   --accent: #3b82f6;
-  --accent-glow: rgba(59, 130, 246, 0.15);
+  --accent-bright: #60a5fa;
+  --accent-glow: rgba(59, 130, 246, 0.18);
   --good: #22c55e;
   --moderate: #eab308;
   --unhealthy: #ef4444;
-  --hazardous: #7f1d1d;
-  --radius: 12px;
-  --radius-sm: 8px;
-  --font: 'Geist', system-ui, sans-serif;
-  --mono: 'Geist Mono', monospace;
-  --transition: 150ms ease;
+  --hazardous: #dc2626;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --font: 'Geist', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --transition-fast: 150ms var(--ease-out);
+  --transition: 220ms var(--ease-out);
+  --shadow-card: 0 6px 24px -4px rgba(0, 0, 0, 0.42), 0 2px 8px -2px rgba(0, 0, 0, 0.25);
 }
 
-/* ─── Reset ───────────────────────────────────────────────────────────────── */
+/* ─── Reset & Browser Surfaces ────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-html { font-size: 16px; scroll-behavior: smooth; }
+html { font-size: 16px; scroll-behavior: smooth; color-scheme: dark; }
+
+::selection {
+  background: rgba(59, 130, 246, 0.35);
+  color: #ffffff;
+}
 
 body {
   font-family: var(--font);
-  background: var(--bg-0);
+  background:
+    radial-gradient(ellipse 90% 50% at 50% -15%, rgba(59, 130, 246, 0.11), transparent 70%),
+    var(--bg-0);
   color: var(--text-primary);
+  caret-color: var(--accent-bright);
   line-height: 1.6;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
-/* ─── Layout shell ────────────────────────────────────────────────────────── */
+/* ─── Skip to content (WCAG 2.2 AA) ───────────────────────────────────────── */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 2000;
+  background: var(--accent);
+  color: #ffffff;
+  padding: 0.6rem 1.1rem;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.skip-link:focus {
+  left: 1rem;
+  top: 1rem;
+}
+
+/* ─── Layout shell (equal left/right edges) ───────────────────────────────── */
 .app {
   display: grid;
   grid-template-rows: auto 1fr;
@@ -44,64 +77,131 @@ body {
 .main-content {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 2rem 1.5rem 4rem;
+  padding: 1.75rem 1.5rem 4rem;
   width: 100%;
 }
 
-/* ─── Cards ───────────────────────────────────────────────────────────────── */
+/* ─── Cards (declare elevation cleanly: hairline border + soft blurred lift) ─ */
 .card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 1.5rem;
-  transition: transform var(--transition), box-shadow var(--transition);
+  padding: 1.35rem 1.5rem;
+  box-shadow: 0 2px 10px -2px rgba(0, 0, 0, 0.25);
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
 }
 
-.card:hover { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(0,0,0,0.3); }
+.card-interactive:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-card);
+}
 
-/* ─── Typography ──────────────────────────────────────────────────────────── */
-h1, h2, h3 { letter-spacing: -0.02em; }
-h2 { font-size: 1.25rem; font-weight: 600; margin-bottom: 1rem; color: var(--text-primary); }
-h3 { font-size: 1rem; font-weight: 500; color: var(--text-secondary); margin-bottom: 0.5rem; }
+/* ─── Typography & Tabular Numerals ───────────────────────────────────────── */
+h1, h2, h3 { letter-spacing: -0.025em; text-wrap: balance; }
+h2 { font-size: 1.2rem; font-weight: 650; margin-bottom: 0.85rem; color: var(--text-primary); }
+h3 { font-size: 0.98rem; font-weight: 600; color: var(--text-primary); margin-bottom: 0.45rem; }
+
+.prose { max-width: 68ch; }
+.tabular { font-variant-numeric: tabular-nums lining-nums; }
 
 .label {
-  font-size: 0.75rem;
-  font-weight: 500;
+  font-size: 0.72rem;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
 
-/* ─── Buttons ─────────────────────────────────────────────────────────────── */
+/* ─── Buttons (min 36px touch target, crisp press feedback) ───────────────── */
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.5rem 1.25rem;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 36px;
+  padding: 0.45rem 1rem;
   border-radius: var(--radius-sm);
   font-family: var(--font);
-  font-size: 0.875rem;
+  font-size: 0.85rem;
   font-weight: 500;
   cursor: pointer;
-  border: none;
-  transition: opacity var(--transition), transform var(--transition);
+  border: 1px solid transparent;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast), transform var(--transition-fast), color var(--transition-fast);
 }
-.btn:hover { opacity: 0.85; transform: translateY(-1px); }
-.btn:active { transform: translateY(0); }
-.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:hover:not(:disabled) { transform: translateY(-1px); }
+.btn:active:not(:disabled) { transform: scale(0.98); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.btn:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
 
-.btn-primary { background: var(--accent); color: #fff; }
-.btn-ghost { background: transparent; color: var(--text-secondary); border: 1px solid var(--border); }
+.btn-primary {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.btn-primary:hover:not(:disabled) { background: #2563eb; }
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+/* ─── Segmented Navigation Tabs ───────────────────────────────────────────── */
+.tablist {
+  display: inline-flex;
+  gap: 0.35rem;
+  padding: 0.3rem;
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin: 1.25rem 0 1.25rem;
+  flex-wrap: wrap;
+}
+
+.tab-btn {
+  min-height: 36px;
+  padding: 0.45rem 1rem;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast), transform var(--transition-fast);
+}
+.tab-btn:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.05); }
+.tab-btn[aria-selected="true"] {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+  box-shadow: 0 2px 10px rgba(59, 130, 246, 0.35);
+}
 
 /* ─── Grid utilities ──────────────────────────────────────────────────────── */
-.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
-.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+.grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; }
 
-/* ─── Loading skeleton ────────────────────────────────────────────────────── */
+/* ─── Authored animations & Reduced-motion guard (WCAG 2.2) ───────────────── */
 @keyframes shimmer {
   0% { background-position: -400px 0; }
   100% { background-position: 400px 0; }
 }
+@keyframes panelEnter {
+  from { opacity: 0.4; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
 .skeleton {
   background: linear-gradient(90deg, var(--bg-2) 25%, var(--bg-card) 50%, var(--bg-2) 75%);
   background-size: 800px 100%;
@@ -109,10 +209,28 @@ h3 { font-size: 1rem; font-weight: 500; color: var(--text-secondary); margin-bot
   border-radius: var(--radius-sm);
 }
 
-/* ─── Focus ring for a11y ─────────────────────────────────────────────────── */
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel-enter {
+  animation: panelEnter 240ms var(--ease-out) both;
+}
 
-/* ─── Scrollbar ───────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 6px; }
+.spin {
+  animation: spin 0.9s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ─── Focus ring & Custom Scrollbar ───────────────────────────────────────── */
+:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 2px; }
+
+* { scrollbar-width: thin; scrollbar-color: var(--border-strong) var(--bg-1); }
+::-webkit-scrollbar { width: 7px; height: 7px; }
 ::-webkit-scrollbar-track { background: var(--bg-1); }
-::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }

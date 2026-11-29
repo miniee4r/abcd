@@ -27,36 +27,41 @@ export function aqiColor(category: AqiCategory): string {
   return map[category]
 }
 
-// ─── Fetch air quality — network boundary with Zod validation ─────────────────
+// ─── Fetch air quality — network boundary with Zod validation — O(n) n ≤ 168 ──
 export async function fetchAirQuality(
   lat: number,
-  lon: number
+  lon: number,
+  signal?: AbortSignal
 ): Promise<AqiReading[]> {
-  const backendUrl = `/api/air-quality?lat=${lat}&lon=${lon}`
-  const directUrl = `${BASE_URL}?latitude=${lat}&longitude=${lon}&hourly=${HOURLY_VARS}&timezone=auto&forecast_days=7`
+  const safeLat = Number.isFinite(lat) ? Math.max(-90, Math.min(90, lat)) : 18.6778
+  const safeLon = Number.isFinite(lon) ? Math.max(-180, Math.min(180, lon)) : 73.8969
+  const backendUrl = `/api/air-quality?lat=${safeLat}&lon=${safeLon}`
+  const directUrl = `${BASE_URL}?latitude=${safeLat}&longitude=${safeLon}&hourly=${HOURLY_VARS}&timezone=auto&forecast_days=7`
 
   let raw: unknown
   // 1. Try backend API proxy first
   try {
-    const res = await fetch(backendUrl)
+    const res = await fetch(backendUrl, { signal })
     if (res.ok) raw = await res.json()
-  } catch {
-    // Backend offline — proceed to direct external API
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err
+    console.debug('[AQI] Backend proxy unavailable, trying direct API')
   }
 
   // 2. Direct Open-Meteo API fallback
   if (!raw) {
     try {
-      const res = await fetch(directUrl)
+      const res = await fetch(directUrl, { signal })
       if (res.ok) raw = await res.json()
-    } catch {
-      // Network unavailable — return hermetic mock data
-      return generateMockReadings(lat, lon)
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') throw err
+      console.warn('[AQI] Network unavailable, serving deterministic fallback')
+      return generateMockReadings(safeLat, safeLon)
     }
   }
 
   const parsed = AirQualityResponseSchema.safeParse(raw)
-  if (!parsed.success) return generateMockReadings(lat, lon)
+  if (!parsed.success) return generateMockReadings(safeLat, safeLon)
 
   const h = parsed.data.hourly
   // O(n) where n ≤ 168 (7 days × 24 hours)
@@ -72,20 +77,26 @@ export async function fetchAirQuality(
   }))
 }
 
-// ─── Hermetic mock — realistic winter smog pattern ───────────────────────────
-// Used as fallback when network is unavailable; also injected in tests
-export function generateMockReadings(lat: number, _lon: number): AqiReading[] {
+// ─── Hermetic deterministic mock — realistic winter smog pattern — O(168) ────
+export function generateMockReadings(
+  lat: number,
+  lon: number,
+  nowMs: number = Date.now()
+): AqiReading[] {
+  const safeLat = Number.isFinite(lat) ? lat : 28.6
+  const safeLon = Number.isFinite(lon) ? lon : 77.2
   // Delhi-like winter smog baseline; slightly better for equatorial latitudes
-  const baseline = lat > 15 && lat < 35 ? 180 : 80
-  const now = new Date()
+  const baseline = safeLat > 15 && safeLat < 35 ? 180 : 80
+  const now = new Date(Number.isFinite(nowMs) ? nowMs : Date.now())
   now.setMinutes(0, 0, 0)
 
   return Array.from({ length: 168 }, (_, i) => {
     const t = new Date(now.getTime() + i * 3_600_000)
     const hour = t.getHours()
-    // Temperature inversion: worse at night/early morning (6–10 AM)
     const inversionMultiplier = hour >= 6 && hour <= 10 ? 1.4 : hour >= 22 ? 1.2 : 0.8
-    const usAqi = Math.round(baseline * inversionMultiplier + (Math.random() - 0.5) * 20)
+    // Deterministic harmonic variation (replaces Math.random for hermetic tests)
+    const jitter = Math.sin((i + safeLat + safeLon) * 0.7) * 10
+    const usAqi = Math.max(0, Math.round(baseline * inversionMultiplier + jitter))
     return {
       time: t.toISOString(),
       pm2_5: +(usAqi * 0.18).toFixed(1),
@@ -127,16 +138,14 @@ export function normalizeKnownLocality(lat: number, lon: number, name: string): 
   return name
 }
 
-// ─── Reverse geocode coordinates to human locality name ─────────────────────
+// ─── Reverse geocode coordinates to human locality name — O(1) ──────────────
 export async function reverseGeocode(lat: number, lon: number): Promise<string> {
   // 1. Try backend proxy (runs Nominatim with User-Agent & subdistrict resolution)
   try {
     const res = await fetch(`/api/reverse-geocode?lat=${lat}&lon=${lon}`)
     if (res.ok) {
       const d = await res.json()
-      if (d.formatted) {
-        return normalizeKnownLocality(lat, lon, d.formatted)
-      }
+      if (d.formatted) return normalizeKnownLocality(lat, lon, d.formatted)
       if (d.address) {
         const formatted = formatNominatimAddress(d.address)
         if (formatted) return normalizeKnownLocality(lat, lon, formatted)
@@ -145,15 +154,16 @@ export async function reverseGeocode(lat: number, lon: number): Promise<string> 
       const unique = parts.filter((item, index) => parts.indexOf(item) === index)
       if (unique.length > 0) return normalizeKnownLocality(lat, lon, unique.join(', '))
     }
-  } catch {
-    // fallback
+  } catch (err) {
+    console.debug('[ReverseGeocode] Backend proxy unavailable:', err)
   }
 
   // 2. Direct client Nominatim reverse geocode
   try {
-    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=16&addressdetails=1`, {
-      headers: { 'Accept-Language': 'en' },
-    })
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=16&addressdetails=1`,
+      { headers: { 'Accept-Language': 'en' } }
+    )
     if (res.ok) {
       const d = await res.json()
       if (d.address) {
@@ -161,27 +171,31 @@ export async function reverseGeocode(lat: number, lon: number): Promise<string> 
         if (formatted) return normalizeKnownLocality(lat, lon, formatted)
       }
     }
-  } catch {
-    // fallback
+  } catch (err) {
+    console.debug('[ReverseGeocode] Nominatim fallback failed:', err)
   }
 
   // 3. Direct client BigDataCloud reverse geocode fallback
   try {
-    const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`)
+    const res = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
+    )
     if (res.ok) {
       const d = await res.json()
       let district = ''
       if (Array.isArray(d.localityInfo?.administrative)) {
-        const distObj = d.localityInfo.administrative.find((a: any) => a.adminLevel === 5 || /district/i.test(a.description || ''))
-        if (distObj) district = distObj.name.replace(/\s+district$/i, '')
+        const distObj = (d.localityInfo.administrative as Array<{ adminLevel?: number; description?: string; name?: string }>).find(
+          (a) => a.adminLevel === 5 || /district/i.test(a.description || '')
+        )
+        if (distObj?.name) district = distObj.name.replace(/\s+district$/i, '')
       }
       const local = d.locality || d.city
       const parts = [local, district, d.principalSubdivision, d.countryName].filter(Boolean)
       const unique = parts.filter((item, index) => parts.indexOf(item) === index)
       if (unique.length > 0) return normalizeKnownLocality(lat, lon, unique.join(', '))
     }
-  } catch {
-    // fallback
+  } catch (err) {
+    console.debug('[ReverseGeocode] BigDataCloud fallback failed:', err)
   }
 
   return normalizeKnownLocality(lat, lon, `${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E`)
@@ -198,8 +212,8 @@ export async function detectLocationViaIp(): Promise<{ lat: number; lon: number;
         return { lat: d.latitude, lon: d.longitude, name }
       }
     }
-  } catch {
-    // fallback
+  } catch (err) {
+    console.debug('[IPGeolocation] Failed:', err)
   }
   return null
 }
@@ -219,8 +233,8 @@ export async function getCurrentCoords(): Promise<{ lat: number; lon: number; na
       const { latitude, longitude } = pos.coords
       const name = await reverseGeocode(latitude, longitude)
       return { lat: latitude, lon: longitude, name }
-    } catch {
-      // User denied or timeout — proceed to Tier 2
+    } catch (err) {
+      console.debug('[Geolocation] GPS unavailable or denied, falling back to IP:', err)
     }
   }
 
@@ -254,14 +268,16 @@ export function isValidCityQuery(query: string): boolean {
   return Boolean(letters && letters.length >= 2)
 }
 
-// ─── Get exact current-hour reading from hourly series ────────────────────────
-export function getCurrentHourReading(readings: AqiReading[]): AqiReading | null {
+// ─── Get exact current-hour reading from hourly series — O(n) ─────────────────
+export function getCurrentHourReading(
+  readings: AqiReading[],
+  nowMs: number = Date.now()
+): AqiReading | null {
   if (!readings || readings.length === 0) return null
-  const now = Date.now()
   let closest = readings[0]
   let minDiff = Infinity
   for (const r of readings) {
-    const diff = Math.abs(new Date(r.time).getTime() - now)
+    const diff = Math.abs(new Date(r.time).getTime() - nowMs)
     if (diff < minDiff) {
       minDiff = diff
       closest = r
@@ -270,8 +286,11 @@ export function getCurrentHourReading(readings: AqiReading[]): AqiReading | null
   return closest
 }
 
-// ─── Worldwide City Search & Geocoding — Open-Meteo ──────────────────────────
-export async function searchGlobalCities(query: string): Promise<Array<{
+// ─── Worldwide City Search & Geocoding — Open-Meteo — O(k log k), k ≤ 10 ─────
+export async function searchGlobalCities(
+  query: string,
+  signal?: AbortSignal
+): Promise<Array<{
   name: string
   country: string
   admin1?: string
@@ -286,29 +305,28 @@ export async function searchGlobalCities(query: string): Promise<Array<{
 
   // 1. Try backend proxy
   try {
-    const res = await fetch(`/api/geocoding?name=${encodeURIComponent(trimmed)}`)
+    const res = await fetch(`/api/geocoding?name=${encodeURIComponent(trimmed)}`, { signal })
     if (res.ok) {
       const data = await res.json()
-      if (Array.isArray(data.results)) {
-        rawList = data.results
-      }
+      if (Array.isArray(data.results)) rawList = data.results
     }
-  } catch {
-    // fallback
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') throw err
+    console.debug('[Geocoding] Backend proxy fallback to direct API')
   }
 
   // 2. Direct Open-Meteo Geocoding
   if (rawList.length === 0) {
     try {
       const directUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=10&language=en&format=json`
-      const res = await fetch(directUrl)
+      const res = await fetch(directUrl, { signal })
       if (res.ok) {
         const data = await res.json()
-        if (Array.isArray(data.results)) {
-          rawList = data.results
-        }
+        if (Array.isArray(data.results)) rawList = data.results
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') throw err
+      console.warn('[Geocoding] City search failed:', err)
       return []
     }
   }

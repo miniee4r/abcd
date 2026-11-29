@@ -1,19 +1,23 @@
 import type { IaqHack } from '../api/types'
 
-// ─── Corsi-Rosenthal Box CADR calculator ─────────────────────────────────────
-// CADR = (Room volume m³ × Air Changes per Hour) / 60
-// For clean air: target ≥ 5 ACH for high-risk family
-
+// ─── Corsi-Rosenthal Box CADR calculator — O(1) ────────────────────────────────
+// CADR = Room volume m³ × Air Changes per Hour
+// Clamps dimensions safely against NaN or non-positive boundary inputs.
 export function calculateRequiredCadr(
   roomLengthM: number,
   roomWidthM: number,
   ceilingHeightM: number,
   targetAch = 5
 ): { cadrM3h: number; boxFanCount: number } {
-  const volumeM3 = roomLengthM * roomWidthM * ceilingHeightM
-  const cadrM3h = volumeM3 * targetAch
+  const safeL = Number.isFinite(roomLengthM) && roomLengthM > 0 ? Math.min(roomLengthM, 100) : 1
+  const safeW = Number.isFinite(roomWidthM) && roomWidthM > 0 ? Math.min(roomWidthM, 100) : 1
+  const safeH = Number.isFinite(ceilingHeightM) && ceilingHeightM > 0 ? Math.min(ceilingHeightM, 20) : 1
+  const safeAch = Number.isFinite(targetAch) && targetAch > 0 ? targetAch : 5
+
+  const volumeM3 = safeL * safeW * safeH
+  const cadrM3h = volumeM3 * safeAch
   // A standard 20"×20" box fan + 4 MERV-13 filters ≈ 600 m³/h CADR
-  const boxFanCount = Math.ceil(cadrM3h / 600)
+  const boxFanCount = Math.max(1, Math.ceil(cadrM3h / 600))
   return { cadrM3h: Math.round(cadrM3h), boxFanCount }
 }
 

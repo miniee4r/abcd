@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { Component, useState, useEffect, useCallback, type ReactNode } from 'react'
 import type { AqiReading, FamilyPersona } from './api/types'
 import { fetchAirQuality, getCurrentCoords, getCurrentHourReading } from './api/airQuality'
 import { scorePersona, DEFAULT_PERSONA } from './core/personaEngine'
@@ -26,12 +26,44 @@ function getInitialLocation(): { lat: number; lon: number; name: string } {
           return parsed
         }
       }
-    } catch {
-      // fallback
+    } catch (err) {
+      console.debug('[Storage] Could not parse saved location:', err)
     }
   }
-  // User's physical location baseline (Alandi / Pune)
   return { lat: 18.6778, lon: 73.8969, name: 'Alandi, Pune, Maharashtra, India' }
+}
+
+function saveLocation(loc: { lat: number; lon: number; name: string }) {
+  try {
+    localStorage.setItem(SAVED_LOCATION_KEY, JSON.stringify(loc))
+  } catch (err) {
+    console.debug('[Storage] Could not persist location:', err)
+  }
+}
+
+class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  state = { hasError: false }
+
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="card" role="alert" style={{ margin: '2rem auto', maxWidth: 520, textAlign: 'center' }}>
+          <h2>Something went wrong</h2>
+          <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem', fontSize: '0.9rem' }}>
+            Unable to render this telemetry panel. Reload to restore your session.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => this.setState({ hasError: false })}>
+            Try Again
+          </button>
+        </div>
+      )
+    }
+    return this.props.children
+  }
 }
 
 export default function App() {
@@ -53,9 +85,7 @@ export default function App() {
     try {
       const loc = await getCurrentCoords()
       setLocation(loc)
-      try {
-        localStorage.setItem(SAVED_LOCATION_KEY, JSON.stringify(loc))
-      } catch {}
+      saveLocation(loc)
       const data = await fetchAirQuality(loc.lat, loc.lon)
       setReadings(data)
     } catch (err) {
@@ -69,34 +99,50 @@ export default function App() {
     setLoading(true)
     try {
       setLocation(loc)
-      try {
-        localStorage.setItem(SAVED_LOCATION_KEY, JSON.stringify(loc))
-      } catch {}
+      saveLocation(loc)
       const data = await fetchAirQuality(loc.lat, loc.lon)
       setReadings(data)
+    } catch (err) {
+      console.warn('[SELECT_LOCATION_ERROR]', err)
     } finally {
       setLoading(false)
     }
   }, [])
 
   useEffect(() => {
-    // 1. Immediately fetch real data for the initial location (from localStorage or Alandi baseline)
+    const controller = new AbortController()
     const initial = getInitialLocation()
-    fetchAirQuality(initial.lat, initial.lon).then((data) => {
-      setReadings(data)
-      setLoading(false)
-    })
 
-    // 2. Query live GPS/IP to pinpoint the user's latest physical position and update seamlessly
-    getCurrentCoords().then((loc) => {
-      if (loc.name !== initial.name || Math.abs(loc.lat - initial.lat) > 0.01) {
-        setLocation(loc)
-        try {
-          localStorage.setItem(SAVED_LOCATION_KEY, JSON.stringify(loc))
-        } catch {}
-        fetchAirQuality(loc.lat, loc.lon).then(setReadings)
-      }
-    })
+    fetchAirQuality(initial.lat, initial.lon, controller.signal)
+      .then((data) => {
+        if (!controller.signal.aborted) {
+          setReadings(data)
+          setLoading(false)
+        }
+      })
+      .catch((err) => {
+        if (!(err instanceof Error && err.name === 'AbortError')) {
+          setLoading(false)
+        }
+      })
+
+    getCurrentCoords()
+      .then(async (loc) => {
+        if (controller.signal.aborted) return
+        if (loc.name !== initial.name || Math.abs(loc.lat - initial.lat) > 0.01) {
+          setLocation(loc)
+          saveLocation(loc)
+          const updated = await fetchAirQuality(loc.lat, loc.lon, controller.signal)
+          if (!controller.signal.aborted) setReadings(updated)
+        }
+      })
+      .catch((err) => {
+        if (!(err instanceof Error && err.name === 'AbortError')) {
+          console.debug('[AutoGeolocation] Background update skipped:', err)
+        }
+      })
+
+    return () => controller.abort()
   }, [])
 
   const tabs: { id: Tab; label: string }[] = [
@@ -107,8 +153,22 @@ export default function App() {
     { id: 'advisor', label: 'AI Advisor' },
   ]
 
+  const handleTabKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      setActiveTab(tabs[(idx + 1) % tabs.length].id)
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      setActiveTab(tabs[(idx - 1 + tabs.length) % tabs.length].id)
+    }
+  }
+
   return (
     <div className="app">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       <Header
         location={location.name}
         onRefresh={() => selectLocation(location)}
@@ -116,39 +176,50 @@ export default function App() {
         onUseGps={loadData}
         loading={loading}
       />
-      <main className="main-content" role="main">
-        <PersonaSetup persona={persona} onChange={setPersona} score={personaScore} />
 
-        <nav aria-label="App sections" style={{ display: 'flex', gap: '0.5rem', margin: '1.5rem 0 1rem', flexWrap: 'wrap' }}>
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`btn ${activeTab === tab.id ? 'btn-primary' : 'btn-ghost'}`}
-              aria-current={activeTab === tab.id ? 'page' : undefined}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </nav>
+      <main id="main-content" className="main-content" role="main" tabIndex={-1}>
+        <ErrorBoundary>
+          <PersonaSetup persona={persona} onChange={setPersona} score={personaScore} />
 
-        {activeTab === 'dashboard' && (
-          <TelemetryDashboard readings={readings} loading={loading} />
-        )}
-        {activeTab === 'routine' && routine && currentReading && (
-          <RoutinePlanner routine={routine} personaScore={personaScore} />
-        )}
-        {activeTab === 'iaq' && <IaqHacksGrid />}
-        {activeTab === 'impact' && impactMetrics && (
-          <ImpactMetrics metrics={impactMetrics} />
-        )}
-        {activeTab === 'advisor' && currentReading && (
-          <AdvisorChat
-            currentReading={currentReading}
-            persona={persona}
-            personaScore={personaScore}
-          />
-        )}
+          <div role="tablist" aria-label="App sections" className="tablist">
+            {tabs.map((tab, idx) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                id={`tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                aria-controls={`panel-${tab.id}`}
+                tabIndex={activeTab === tab.id ? 0 : -1}
+                className="tab-btn"
+                onClick={() => setActiveTab(tab.id)}
+                onKeyDown={(e) => handleTabKeyDown(e, idx)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div role="tabpanel" id={`panel-${activeTab}`} aria-labelledby={`tab-${activeTab}`}>
+            {activeTab === 'dashboard' && (
+              <TelemetryDashboard readings={readings} loading={loading} />
+            )}
+            {activeTab === 'routine' && routine && (
+              <RoutinePlanner routine={routine} personaScore={personaScore} />
+            )}
+            {activeTab === 'iaq' && <IaqHacksGrid />}
+            {activeTab === 'impact' && impactMetrics && (
+              <ImpactMetrics metrics={impactMetrics} />
+            )}
+            {activeTab === 'advisor' && currentReading && (
+              <AdvisorChat
+                currentReading={currentReading}
+                persona={persona}
+                personaScore={personaScore}
+              />
+            )}
+          </div>
+        </ErrorBoundary>
       </main>
     </div>
   )

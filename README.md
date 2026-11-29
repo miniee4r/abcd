@@ -74,24 +74,25 @@ Open-Meteo API ──► AQI Data ──► Persona Engine ──► Vulnerabili
 | Layer | Technology |
 |-------|-----------|
 | Frontend | React 18 + TypeScript (strict mode) |
-| Backend | Node.js lightweight HTTP API server (`server/index.js`) |
+| Backend | Node.js lightweight HTTP API server (`server/index.js`) with OWASP security headers & bounded TTL caches |
 | Build | Vite 5 (with `/api` dev proxy to port 3001) |
-| AI | Google Gemini API (`@google/generative-ai`) via server & client |
-| Air Quality | Open-Meteo Air Quality API (keyless, free) |
-| Validation | Zod (runtime schema validation on all API boundaries) |
-| Testing | Vitest + Testing Library (hermetic, zero real network calls) |
-| Styling | Pure CSS custom properties (no framework dependency) |
+| AI | Google Gemini API (`@google/genai`, `gemini-3.5-flash`) via server & client |
+| Air Quality | Open-Meteo Air Quality API (Copernicus CAMS & NOAA GFS) |
+| Geocoding | OpenStreetMap Nominatim (reverse geocoding) & Open-Meteo Geocoding API |
+| Validation | Zod (runtime schema validation on all API & server boundaries) |
+| Testing | Vitest + Testing Library (hermetic, deterministic, zero live network calls) |
+| Styling | Pure CSS custom properties (WCAG 2.2 AA contrast verified, custom SVG icon system) |
 | Fonts | Geist + Geist Mono (Google Fonts) |
 
 ---
 
 ## Assumptions
 
-1. **Location**: Browser geolocation is used. If denied, defaults to New Delhi (28.6, 77.2) — one of the world's most affected cities by winter smog.
-2. **API Key**: Gemini API key is configured via `GEMINI_API_KEY` (server-side) or `VITE_GEMINI_API_KEY` (client-side) env variables. The app works without it (AI chat shows helpful guidance, all other features remain fully functional).
-3. **Network**: Open-Meteo API is free and keyless; the app falls back to realistic mock data if offline.
+1. **Location**: Browser high-accuracy geolocation (`enableHighAccuracy: true`) with OSM Nominatim reverse-geocoding and `localStorage` persistence; falls back to IP geolocation or Alandi/Pune (18.6778, 73.8969) baseline.
+2. **API Key**: Gemini API key is configured server-side via `GEMINI_API_KEY` in `.env` (gitignored).
+3. **Network**: Open-Meteo API is free and keyless; the app falls back to deterministic seeded mock data if offline.
 4. **Medical**: AeroVane provides educational guidance only — not medical advice. Users are always directed to consult healthcare professionals.
-5. **Privacy**: No user telemetry or personal health data is saved to disk or transmitted to third parties.
+5. **Privacy**: No user telemetry or personal health data is stored on disk or transmitted to third parties.
 
 ---
 

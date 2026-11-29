@@ -44,13 +44,23 @@ function suggestActivity(hour: number, aqi: number): { activity: string; safetyN
   return { activity: 'Stay indoors', safetyNote: `${category} — do not go outside. Run air purifier.` }
 }
 
-// ─── Build today's optimized routine — O(n) n = 24 hourly slots ───────────────
+// ─── Build today's optimized routine — O(n) time, O(n) space (n ≤ 168) ───────
 export function buildDailyRoutine(
   readings: AqiReading[],
-  persona: PersonaScore
+  persona: PersonaScore,
+  now: Date = new Date()
 ): DailyRoutine {
   const threshold = getSafeThreshold(persona)
-  const today = new Date().toDateString()
+  const today = now.toDateString()
+
+  if (!Array.isArray(readings) || readings.length === 0) {
+    return {
+      date: today,
+      safeWindows: [],
+      avoidWindows: [],
+      commuteAdvice: 'No hourly telemetry loaded yet. Monitor current AQI before commuting.',
+    }
+  }
 
   // Filter to today's readings
   const todayReadings = readings.filter((r) => new Date(r.time).toDateString() === today)
@@ -58,9 +68,11 @@ export function buildDailyRoutine(
 
   const safeWindows: TimeSlot[] = []
   const avoidWindows: TimeSlot[] = []
+  let worstAqi = 0
 
   for (const reading of slots) {
     const { hour, label, usAqi } = readingToSlot(reading)
+    if (usAqi > worstAqi) worstAqi = usAqi
     const { activity, safetyNote } = suggestActivity(hour, usAqi)
     const slot: TimeSlot = { hour, label, activity, safetyNote, usAqi }
 
@@ -71,7 +83,6 @@ export function buildDailyRoutine(
     }
   }
 
-  const worstAqi = Math.max(...slots.map((r) => r.usAqi))
   const commuteAdvice =
     worstAqi > 150
       ? 'Consider remote work today. If commuting, use public transport with air filtration and wear N95.'
