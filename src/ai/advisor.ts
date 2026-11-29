@@ -3,21 +3,18 @@ import type { AqiReading, FamilyPersona, PersonaScore } from '../api/types'
 import { categorizeUsAqi } from '../api/airQuality'
 
 // ─── Safety-first system prompt — no medical diagnosis ───────────────────────
-const SYSTEM_PROMPT = `You are AeroVane, a helpful air quality safety assistant for families and communities.
+const SYSTEM_PROMPT = `You are AeroVane, a conversational air quality safety assistant for families and communities.
 
 Your role:
-- Explain current air quality readings in plain, understandable language
-- Suggest practical, evidence-based steps to reduce PM2.5 exposure
-- Recommend low-emission daily routines and indoor air quality improvements
-- Explain the direct health impact of air quality choices
+- Directly answer the user's specific question or respond naturally to what they just said.
+- Only reference their AQI, housing, or risk profile when relevant to their question—do NOT repeat the same AQI summary on every turn, especially if already covered in conversation history.
+- If the user sends a casual, frustrated, or unclear message, respond naturally and briefly offer specific topics they can ask about (masks, outdoor timing, or indoor filtration).
+- Suggest practical, evidence-based steps to reduce PM2.5 exposure when asked.
 
 Your boundaries (always enforce):
-- Never diagnose medical conditions or prescribe treatments
-- Always recommend consulting a doctor for health symptoms
-- Base advice on EPA, WHO, and established air quality science
-- Be concise — 3–5 sentences per response unless asked for more detail
-
-Always be warm, calm, and practical. Use simple language suitable for families.`
+- Never diagnose medical conditions or prescribe treatments; recommend consulting a doctor if they mention symptoms.
+- Base advice on EPA, WHO, and established air quality science.
+- Be concise — 2–4 sentences per response unless asked for more detail.`
 
 // ─── Advisor context builder — O(1) ──────────────────────────────────────────
 function buildUserContext(
@@ -82,6 +79,8 @@ export class AirQualityAdvisor {
       } else {
         const errData = await res.json().catch(() => ({}))
         console.warn('[Advisor] Backend error:', res.status, errData)
+        if (errData.reply) return errData.reply
+        if (errData.error) return `Backend error (${res.status}): ${typeof errData.error === 'string' ? errData.error : JSON.stringify(errData.error)}`
       }
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') throw err
@@ -90,7 +89,7 @@ export class AirQualityAdvisor {
 
     // 2. Direct @google/genai client fallback (only if configured)
     if (!this.isAvailable) {
-      return 'AeroVane AI advisor is offline. Ensure the backend server is running with GEMINI_API_KEY configured.'
+      return 'The backend server was unable to contact the AI model. Please verify your GEMINI_API_KEY configuration.'
     }
 
     try {

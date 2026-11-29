@@ -21,9 +21,6 @@ export const AirQualityResponseSchema = z.object({
   hourly: HourlySchema,
 })
 
-export type AirQualityResponse = z.infer<typeof AirQualityResponseSchema>
-export type Hourly = z.infer<typeof HourlySchema>
-
 // ─── Domain types ─────────────────────────────────────────────────────────────
 
 export interface AqiReading {
@@ -91,12 +88,4 @@ export interface ImpactMetrics {
   co2eSavedKgPerDay: number
   healthRiskDeltaPercent: number
   activitiesOptimized: number
-}
-
-export interface CityLocation {
-  name: string
-  country: string
-  admin1?: string
-  lat: number
-  lon: number
 }

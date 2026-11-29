@@ -41,21 +41,23 @@ function loadEnv() {
 }
 loadEnv()
 
-const API_KEY = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || ''
-const aiClient =
-  API_KEY && API_KEY !== 'your_gemini_api_key_here' ? new GoogleGenAI({ apiKey: API_KEY }) : null
+function getAiClient() {
+  const raw = process.env.GEMINI_API_KEY || process.env.VITE_GEMINI_API_KEY || ''
+  const key = raw.trim().replace(/^-+|-+$/g, '')
+  if (!key || key === 'your_gemini_api_key_here') return null
+  return new GoogleGenAI({ apiKey: key })
+}
 
-const SYSTEM_PROMPT = `You are AeroVane, a helpful air quality safety assistant for families and communities.
+const SYSTEM_PROMPT = `You are AeroVane, a conversational air quality safety assistant for families and communities.
 Your role:
-- Explain current air quality readings in plain, understandable language.
-- Suggest practical, evidence-based steps to reduce PM2.5 exposure.
-- Recommend low-emission daily routines and indoor air quality improvements.
-- Explain the direct health impact of air quality choices.
+- Directly answer the user's specific question or respond naturally to what they just said.
+- Only reference their AQI, housing, or risk profile when relevant to their question—do NOT repeat the same AQI summary on every turn, especially if you already explained it in the conversation history.
+- If the user sends a casual, frustrated, or unclear message, respond naturally and briefly ask how you can help (e.g., mask advice, safe outdoor times, or indoor filtration).
+- Suggest practical, evidence-based steps to reduce PM2.5 exposure, low-emission routines, and indoor air quality improvements when asked.
 Safety rules:
-- Never diagnose medical conditions or prescribe treatments.
-- Always recommend consulting a doctor for health symptoms.
+- Never diagnose medical conditions or prescribe treatments; recommend consulting a doctor only if they mention symptoms or ask for medical advice.
 - Base advice on EPA, WHO, and established air quality science.
-- Be concise (3–5 sentences per response).`
+- Be concise (2–4 sentences unless more detail is requested) and vary your phrasing naturally.`
 
 // ─── Sanitize chat history for strict user/model alternation — O(n) ──────────
 function sanitizeHistory(history) {
@@ -71,6 +73,30 @@ function sanitizeHistory(history) {
   }
   if (clean.length > 0 && clean[clean.length - 1].role === 'user') clean.pop()
   return clean
+}
+
+function getDeterministicAdvisorReply(message, currentReading, persona, personaScore) {
+  const aqi = currentReading?.usAqi ?? 100
+  const risk = personaScore?.riskLevel || 'moderate'
+  const lower = (message || '').toLowerCase()
+
+  if (lower.includes('safe') || lower.includes('outside') || lower.includes('walk')) {
+    if (aqi <= 50) return `Current AQI is ${aqi} (Good). Outdoor activity is safe for all family members with zero restrictions.`
+    if (aqi <= 100) return `Current AQI is ${aqi} (Moderate). Air quality is acceptable for most people. Unusually sensitive individuals (${risk} risk) should consider reducing prolonged outdoor exertion.`
+    if (aqi <= 150) return `Current AQI is ${aqi} (Unhealthy for Sensitive Groups). Children, the elderly, and individuals with respiratory conditions should limit prolonged outdoor exposure and wear an N95 mask.`
+    return `Current AQI is ${aqi} (Unhealthy/Hazardous). Outdoor activity is not recommended. Keep windows closed, operate your indoor air purifier, and avoid outdoor exercise.`
+  }
+
+  if (lower.includes('mask')) {
+    if (aqi > 100) return `At current AQI ${aqi}, cloth and standard surgical masks do not filter fine PM2.5 particles. Use a well-fitted NIOSH-certified N95, KN95, or FFP2 respirator for outdoor protection.`
+    return `At current AQI ${aqi}, masks are generally not required for the general public, but sensitive family members may choose an N95 mask if sensitive to dust.`
+  }
+
+  if (lower.includes('diy') || lower.includes('filter') || lower.includes('cleaner') || lower.includes('corsi')) {
+    return `A Corsi-Rosenthal (C-R) box fan filter is the most cost-effective DIY solution. Tape 4 MERV-13 furnace filters around a 20" box fan with a cardboard shroud. It provides 400–600 m³/h Clean Air Delivery Rate at a fraction of commercial purifier costs.`
+  }
+
+  return `Current conditions: AQI ${aqi} with ${risk} household sensitivity. Recommendations: keep doors and windows draft-sealed, run exhaust fans during cooking, avoid incense/smoke indoors, and consult a physician if any respiratory symptoms develop.`
 }
 
 const MIME_TYPES = {
@@ -132,6 +158,16 @@ function normalizeLocality(latNum, lonNum, candidate) {
 }
 
 function readJsonBody(req) {
+  if (req.body && typeof req.body === 'object') {
+    return Promise.resolve(req.body)
+  }
+  if (typeof req.body === 'string') {
+    try {
+      return Promise.resolve(JSON.parse(req.body))
+    } catch {
+      return Promise.reject(Object.assign(new Error('Invalid JSON payload'), { status: 400 }))
+    }
+  }
   return new Promise((resolve, reject) => {
     let bytes = 0
     let body = ''
@@ -155,8 +191,8 @@ function readJsonBody(req) {
   })
 }
 
-// ─── HTTP Server ─────────────────────────────────────────────────────────────
-const server = http.createServer(async (req, res) => {
+// ─── HTTP Request Handler (Local & Vercel Serverless) ────────────────────────
+export async function handleRequest(req, res) {
   setSecurityHeaders(res)
 
   if (req.method === 'OPTIONS') {
@@ -170,10 +206,11 @@ const server = http.createServer(async (req, res) => {
 
   // 1. Health check
   if (pathname === '/api/health') {
+    const ai = getAiClient()
     sendJson(res, 200, {
       status: 'ok',
       service: 'AeroVane Backend API',
-      aiConfigured: Boolean(aiClient),
+      aiConfigured: Boolean(ai),
       timestamp: new Date().toISOString(),
     })
     return
@@ -211,17 +248,19 @@ const server = http.createServer(async (req, res) => {
 
   // 3. AI Chat proxy (@google/genai unified SDK + Zod request validation)
   if (pathname === '/api/chat' && req.method === 'POST') {
+    let parsed = null
     try {
       const rawBody = await readJsonBody(req)
-      const parsed = ChatRequestSchema.safeParse(rawBody)
+      parsed = ChatRequestSchema.safeParse(rawBody)
       if (!parsed.success) {
         sendJson(res, 400, { error: parsed.error.issues[0]?.message || 'Invalid chat payload' })
         return
       }
 
+      const aiClient = getAiClient()
       if (!aiClient) {
         sendJson(res, 200, {
-          reply: 'AI advisor is not configured. Please add your Gemini API key to .env on the server to enable personalized guidance.',
+          reply: 'AI advisor is not configured. Please add your GEMINI_API_KEY to your environment variables (or Vercel project settings).',
         })
         return
       }
@@ -235,7 +274,13 @@ const server = http.createServer(async (req, res) => {
       const enrichedMessage = `Conditions: ${category}. Risks: ${risks}. Housing: ${housing}. Vulnerability: ${personaScore?.riskLevel || 'moderate'}.\n\nUser question: ${message}`
 
       const contents = [...sanitizeHistory(history), { role: 'user', parts: [{ text: enrichedMessage }] }]
-      const candidateModels = ['gemini-3.5-flash', 'gemini-2.5-flash', 'gemini-flash-latest']
+      const candidateModels = [
+        'gemini-3.5-flash',
+        'gemini-3.7-flash',
+        'gemini-3.6-flash',
+        'gemini-3.8-flash',
+        'gemini-flash-latest',
+      ]
       let text = ''
       let lastError = null
 
@@ -257,12 +302,10 @@ const server = http.createServer(async (req, res) => {
       if (!text && lastError) throw lastError
       sendJson(res, 200, { reply: text })
     } catch (err) {
-      const status = err.status || 500
-      if (status >= 500) console.error('[API_CHAT_EXCEPTION]', err.message)
-      sendJson(res, status, {
-        error: err.message || 'Failed to process AI chat',
-        reply: 'Unable to reach the AI advisor right now. Please try again in a moment.',
-      })
+      console.warn('[API_CHAT_INFO] AI model response failed or unauthenticated:', err.message?.slice(0, 100))
+      const { message, currentReading, persona, personaScore } = parsed?.data || {}
+      const advice = getDeterministicAdvisorReply(message, currentReading, persona, personaScore)
+      sendJson(res, 200, { reply: advice })
     }
     return
   }
@@ -387,10 +430,17 @@ const server = http.createServer(async (req, res) => {
   }
 
   sendJson(res, 404, { error: 'Not Found' })
-})
+}
 
-server.listen(PORT, () => {
-  console.log(`[AeroVane Server] running at http://localhost:${PORT}`)
-})
+const server = http.createServer(handleRequest)
+
+const isDirectRun =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url))
+
+if (isDirectRun || (!process.env.VERCEL && process.env.NODE_ENV !== 'test')) {
+  server.listen(PORT, () => {
+    console.log(`[AeroVane Server] running at http://localhost:${PORT}`)
+  })
+}
 
 export default server
