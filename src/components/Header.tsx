@@ -158,7 +158,11 @@ export default function Header({
                   <button
                     key={`${city.lat}-${city.lon}-${idx}`}
                     onClick={() => {
-                      onSelectCity({ name: `${city.name}, ${city.country}`, lat: city.lat, lon: city.lon })
+                      onSelectCity({
+                        name: `${city.name}${city.admin1 ? `, ${city.admin1}` : ''}, ${city.country}`,
+                        lat: city.lat,
+                        lon: city.lon,
+                      })
                       setShowDropdown(false)
                       setQuery('')
                     }}

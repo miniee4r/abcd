@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { categorizeUsAqi, aqiColor, generateMockReadings, getCurrentHourReading } from '../api/airQuality'
+import {
+  categorizeUsAqi,
+  aqiColor,
+  generateMockReadings,
+  getCurrentHourReading,
+  formatNominatimAddress,
+  normalizeKnownLocality,
+} from '../api/airQuality'
 import { AirQualityResponseSchema } from '../api/types'
 
 // ─── categorizeUsAqi — O(1) boundary tests ────────────────────────────────────
@@ -106,5 +113,66 @@ describe('getCurrentHourReading', () => {
     // Closest time difference should be <= 1 hour (3600000ms)
     const diff = Math.abs(new Date(current!.time).getTime() - Date.now())
     expect(diff).toBeLessThanOrEqual(3600000)
+  })
+})
+
+// ─── formatNominatimAddress — hierarchy parsing ─────────────────────────────
+describe('formatNominatimAddress', () => {
+  it('parses village and district correctly for Alandi', () => {
+    const addr = {
+      village: 'Alandi',
+      county: 'Khed',
+      state_district: 'Pune',
+      state: 'Maharashtra',
+      country: 'India',
+    }
+    expect(formatNominatimAddress(addr)).toBe('Alandi, Pune, Maharashtra, India')
+  })
+
+  it('parses city and state correctly for metropolitan areas', () => {
+    const addr = {
+      city: 'Mumbai',
+      state: 'Maharashtra',
+      country: 'India',
+    }
+    expect(formatNominatimAddress(addr)).toBe('Mumbai, Maharashtra, India')
+  })
+
+  it('parses suburb with major city correctly', () => {
+    const addr = {
+      suburb: 'Hadapsar',
+      county: 'Haveli Subdistrict',
+      city: 'Pune',
+      state: 'Maharashtra',
+      country: 'India',
+    }
+    expect(formatNominatimAddress(addr)).toBe('Hadapsar, Pune, Maharashtra, India')
+  })
+
+  it('handles null/undefined gracefully', () => {
+    expect(formatNominatimAddress(null as any)).toBeNull()
+  })
+})
+
+// ─── normalizeKnownLocality — resolves administrative taluka conflicts ────────
+describe('normalizeKnownLocality', () => {
+  it('overrides Haveli taluka with Alandi when in Alandi municipal coordinates', () => {
+    const res = normalizeKnownLocality(18.6778, 73.8969, 'Haveli, Maharashtra, India')
+    expect(res).toBe('Alandi, Pune, Maharashtra, India')
+  })
+
+  it('overrides Khed tehsil with Alandi when in Alandi municipal coordinates', () => {
+    const res = normalizeKnownLocality(18.6778, 73.8969, 'Khed, Maharashtra, India')
+    expect(res).toBe('Alandi, Pune, Maharashtra, India')
+  })
+
+  it('preserves accurate candidate if already Alandi', () => {
+    const res = normalizeKnownLocality(18.6778, 73.8969, 'Alandi, Pune, Maharashtra, India')
+    expect(res).toBe('Alandi, Pune, Maharashtra, India')
+  })
+
+  it('leaves other coordinates completely untouched', () => {
+    const res = normalizeKnownLocality(28.6139, 77.2090, 'New Delhi, Delhi, India')
+    expect(res).toBe('New Delhi, Delhi, India')
   })
 })

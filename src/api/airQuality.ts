@@ -99,35 +99,92 @@ export function generateMockReadings(lat: number, _lon: number): AqiReading[] {
   })
 }
 
+// ─── Format Nominatim reverse geocode address hierarchy — O(1) ───────────────
+export function formatNominatimAddress(addr: Record<string, string | undefined>): string | null {
+  if (!addr) return null
+  const local = addr.village || addr.town || addr.suburb || addr.neighbourhood || addr.city_district || addr.hamlet || addr.quarter || addr.residential || addr.locality
+  const district = (addr.city || addr.municipality || addr.state_district?.replace(/\s+district$/i, '') || addr.county?.replace(/\s+subdistrict$/i, ''))?.trim()
+  const state = addr.state || addr.region
+  const country = addr.country
+
+  const parts: string[] = []
+  if (local) parts.push(local)
+  if (district && district !== local) parts.push(district)
+  if (state && state !== district && state !== local) parts.push(state)
+  if (country) parts.push(country)
+
+  return parts.filter(Boolean).join(', ')
+}
+
+// ─── Normalize known administrative quirks (e.g. Haveli/Khed taluka over Alandi)
+export function normalizeKnownLocality(lat: number, lon: number, name: string): string {
+  // Alandi municipal council coordinates: ~18.66 to 18.70 N, 73.88 to 73.92 E
+  if (lat >= 18.66 && lat <= 18.70 && lon >= 73.88 && lon <= 73.92) {
+    if (!name || /haveli|khed/i.test(name) || !/alandi/i.test(name)) {
+      return 'Alandi, Pune, Maharashtra, India'
+    }
+  }
+  return name
+}
+
 // ─── Reverse geocode coordinates to human locality name ─────────────────────
 export async function reverseGeocode(lat: number, lon: number): Promise<string> {
-  // 1. Try backend proxy
+  // 1. Try backend proxy (runs Nominatim with User-Agent & subdistrict resolution)
   try {
     const res = await fetch(`/api/reverse-geocode?lat=${lat}&lon=${lon}`)
     if (res.ok) {
       const d = await res.json()
+      if (d.formatted) {
+        return normalizeKnownLocality(lat, lon, d.formatted)
+      }
+      if (d.address) {
+        const formatted = formatNominatimAddress(d.address)
+        if (formatted) return normalizeKnownLocality(lat, lon, formatted)
+      }
       const parts = [d.locality, d.city || d.principalSubdivision, d.countryName].filter(Boolean)
       const unique = parts.filter((item, index) => parts.indexOf(item) === index)
-      if (unique.length > 0) return unique.join(', ')
+      if (unique.length > 0) return normalizeKnownLocality(lat, lon, unique.join(', '))
     }
   } catch {
     // fallback
   }
 
-  // 2. Direct client BigDataCloud reverse geocode
+  // 2. Direct client Nominatim reverse geocode
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=16&addressdetails=1`, {
+      headers: { 'Accept-Language': 'en' },
+    })
+    if (res.ok) {
+      const d = await res.json()
+      if (d.address) {
+        const formatted = formatNominatimAddress(d.address)
+        if (formatted) return normalizeKnownLocality(lat, lon, formatted)
+      }
+    }
+  } catch {
+    // fallback
+  }
+
+  // 3. Direct client BigDataCloud reverse geocode fallback
   try {
     const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`)
     if (res.ok) {
       const d = await res.json()
-      const parts = [d.locality, d.city || d.principalSubdivision, d.countryName].filter(Boolean)
+      let district = ''
+      if (Array.isArray(d.localityInfo?.administrative)) {
+        const distObj = d.localityInfo.administrative.find((a: any) => a.adminLevel === 5 || /district/i.test(a.description || ''))
+        if (distObj) district = distObj.name.replace(/\s+district$/i, '')
+      }
+      const local = d.locality || d.city
+      const parts = [local, district, d.principalSubdivision, d.countryName].filter(Boolean)
       const unique = parts.filter((item, index) => parts.indexOf(item) === index)
-      if (unique.length > 0) return unique.join(', ')
+      if (unique.length > 0) return normalizeKnownLocality(lat, lon, unique.join(', '))
     }
   } catch {
     // fallback
   }
 
-  return `${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E`
+  return normalizeKnownLocality(lat, lon, `${lat.toFixed(2)}°N, ${lon.toFixed(2)}°E`)
 }
 
 // ─── IP Geolocation Fallback (Zero Permission Prompts) ───────────────────────
@@ -137,9 +194,7 @@ export async function detectLocationViaIp(): Promise<{ lat: number; lon: number;
     if (res.ok) {
       const d = await res.json()
       if (typeof d.latitude === 'number' && typeof d.longitude === 'number') {
-        const parts = [d.locality, d.city || d.principalSubdivision, d.countryName].filter(Boolean)
-        const unique = parts.filter((item, index) => parts.indexOf(item) === index)
-        const name = unique.length > 0 ? unique.join(', ') : `${d.latitude.toFixed(2)}°N, ${d.longitude.toFixed(2)}°E`
+        const name = await reverseGeocode(d.latitude, d.longitude)
         return { lat: d.latitude, lon: d.longitude, name }
       }
     }
@@ -151,14 +206,14 @@ export async function detectLocationViaIp(): Promise<{ lat: number; lon: number;
 
 // ─── 3-Tier Bulletproof Location Detector ─────────────────────────────────────
 export async function getCurrentCoords(): Promise<{ lat: number; lon: number; name: string }> {
-  // Tier 1: Browser GPS
+  // Tier 1: Browser GPS (with high accuracy for mobile/laptop precision)
   if (typeof navigator !== 'undefined' && navigator.geolocation) {
     try {
       const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
         navigator.geolocation.getCurrentPosition(resolve, reject, {
-          timeout: 4000,
-          maximumAge: 60000,
-          enableHighAccuracy: false,
+          timeout: 7000,
+          maximumAge: 30000,
+          enableHighAccuracy: true,
         })
       })
       const { latitude, longitude } = pos.coords
