@@ -6,6 +6,7 @@ import {
   getCurrentHourReading,
   formatNominatimAddress,
   normalizeKnownLocality,
+  isValidCityQuery,
 } from '../api/airQuality'
 import { AirQualityResponseSchema } from '../api/types'
 
@@ -174,5 +175,33 @@ describe('normalizeKnownLocality', () => {
   it('leaves other coordinates completely untouched', () => {
     const res = normalizeKnownLocality(28.6139, 77.2090, 'New Delhi, Delhi, India')
     expect(res).toBe('New Delhi, Delhi, India')
+  })
+})
+
+// ─── isValidCityQuery — Rejects garbage, numbers, symbols ─────────────────────
+describe('isValidCityQuery', () => {
+  it('accepts valid city names', () => {
+    expect(isValidCityQuery('Alandi')).toBe(true)
+    expect(isValidCityQuery('Pune')).toBe(true)
+    expect(isValidCityQuery('New York')).toBe(true)
+    expect(isValidCityQuery('São Paulo')).toBe(true)
+    expect(isValidCityQuery('Tokyo')).toBe(true)
+  })
+
+  it('rejects numbers only', () => {
+    expect(isValidCityQuery('12345')).toBe(false)
+    expect(isValidCityQuery('999')).toBe(false)
+  })
+
+  it('rejects special characters and punctuation only', () => {
+    expect(isValidCityQuery('!@#$%^')).toBe(false)
+    expect(isValidCityQuery('---')).toBe(false)
+    expect(isValidCityQuery('...')).toBe(false)
+  })
+
+  it('rejects single character or empty queries', () => {
+    expect(isValidCityQuery('')).toBe(false)
+    expect(isValidCityQuery(' ')).toBe(false)
+    expect(isValidCityQuery('a')).toBe(false)
   })
 })

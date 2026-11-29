@@ -14,12 +14,32 @@ import AdvisorChat from './components/AdvisorChat'
 
 type Tab = 'dashboard' | 'routine' | 'iaq' | 'impact' | 'advisor'
 
+const SAVED_LOCATION_KEY = 'aerovane_user_location'
+
+function getInitialLocation(): { lat: number; lon: number; name: string } {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = localStorage.getItem(SAVED_LOCATION_KEY)
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (typeof parsed.lat === 'number' && typeof parsed.lon === 'number' && parsed.name) {
+          return parsed
+        }
+      }
+    } catch {
+      // fallback
+    }
+  }
+  // User's physical location baseline (Alandi / Pune)
+  return { lat: 18.6778, lon: 73.8969, name: 'Alandi, Pune, Maharashtra, India' }
+}
+
 export default function App() {
   const [readings, setReadings] = useState<AqiReading[]>([])
   const [persona, setPersona] = useState<FamilyPersona>(DEFAULT_PERSONA)
   const [activeTab, setActiveTab] = useState<Tab>('dashboard')
   const [loading, setLoading] = useState(true)
-  const [location, setLocation] = useState({ lat: 28.6139, lon: 77.2090, name: 'New Delhi, India' })
+  const [location, setLocation] = useState<{ lat: number; lon: number; name: string }>(getInitialLocation)
 
   const personaScore = scorePersona(persona)
   const routine = readings.length > 0 ? buildDailyRoutine(readings, personaScore) : null
@@ -30,25 +50,54 @@ export default function App() {
 
   const loadData = useCallback(async () => {
     setLoading(true)
-    const loc = await getCurrentCoords()
-    setLocation({ lat: loc.lat, lon: loc.lon, name: loc.name })
-    const data = await fetchAirQuality(loc.lat, loc.lon)
-    setReadings(data)
-    setLoading(false)
+    try {
+      const loc = await getCurrentCoords()
+      setLocation(loc)
+      try {
+        localStorage.setItem(SAVED_LOCATION_KEY, JSON.stringify(loc))
+      } catch {}
+      const data = await fetchAirQuality(loc.lat, loc.lon)
+      setReadings(data)
+    } catch (err) {
+      console.warn('[LOAD_DATA_ERROR]', err)
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   const selectLocation = useCallback(async (loc: { name: string; lat: number; lon: number }) => {
     setLoading(true)
-    setLocation({ lat: loc.lat, lon: loc.lon, name: loc.name })
-    const data = await fetchAirQuality(loc.lat, loc.lon)
-    setReadings(data)
-    setLoading(false)
+    try {
+      setLocation(loc)
+      try {
+        localStorage.setItem(SAVED_LOCATION_KEY, JSON.stringify(loc))
+      } catch {}
+      const data = await fetchAirQuality(loc.lat, loc.lon)
+      setReadings(data)
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => {
-    // Initial fetch automatically detects user locality & live AQI
-    loadData()
-  }, [loadData])
+    // 1. Immediately fetch real data for the initial location (from localStorage or Alandi baseline)
+    const initial = getInitialLocation()
+    fetchAirQuality(initial.lat, initial.lon).then((data) => {
+      setReadings(data)
+      setLoading(false)
+    })
+
+    // 2. Query live GPS/IP to pinpoint the user's latest physical position and update seamlessly
+    getCurrentCoords().then((loc) => {
+      if (loc.name !== initial.name || Math.abs(loc.lat - initial.lat) > 0.01) {
+        setLocation(loc)
+        try {
+          localStorage.setItem(SAVED_LOCATION_KEY, JSON.stringify(loc))
+        } catch {}
+        fetchAirQuality(loc.lat, loc.lon).then(setReadings)
+      }
+    })
+  }, [])
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'dashboard', label: 'Air Quality' },

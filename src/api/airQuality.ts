@@ -228,23 +228,31 @@ export async function getCurrentCoords(): Promise<{ lat: number; lon: number; na
   const ipLoc = await detectLocationViaIp()
   if (ipLoc) return ipLoc
 
-  // Tier 3: Curated Baseline (New Delhi)
-  return { lat: 28.6139, lon: 77.2090, name: 'New Delhi, India' }
+  // Tier 3: Curated Baseline (Alandi / Pune user locality)
+  return { lat: 18.6778, lon: 73.8969, name: 'Alandi, Pune, Maharashtra, India' }
 }
 
 // ─── Popular global cities with worldwide coverage ───────────────────────────
 export const POPULAR_CITIES = [
+  { name: 'Alandi (Pune)', country: 'India', lat: 18.6778, lon: 73.8969, population: 28645 },
+  { name: 'Pune', country: 'India', lat: 18.5204, lon: 73.8567, population: 7400000 },
+  { name: 'Mumbai', country: 'India', lat: 19.0760, lon: 72.8777, population: 21000000 },
   { name: 'New Delhi', country: 'India', lat: 28.6139, lon: 77.2090, population: 33800000 },
-  { name: 'Lahore', country: 'Pakistan', lat: 31.5204, lon: 74.3587, population: 13500000 },
+  { name: 'London', country: 'UK', lat: 51.5074, lon: -0.1278, population: 9000000 },
+  { name: 'New York', country: 'USA', lat: 40.7128, lon: -74.0060, population: 8800000 },
+  { name: 'Tokyo', country: 'Japan', lat: 35.6762, lon: 139.6503, population: 14000000 },
   { name: 'Beijing', country: 'China', lat: 39.9042, lon: 116.4074, population: 21500000 },
   { name: 'Dhaka', country: 'Bangladesh', lat: 23.8103, lon: 90.4125, population: 22000000 },
-  { name: 'Mumbai', country: 'India', lat: 19.0760, lon: 72.8777, population: 21000000 },
-  { name: 'New York', country: 'USA', lat: 40.7128, lon: -74.0060, population: 8800000 },
-  { name: 'London', country: 'UK', lat: 51.5074, lon: -0.1278, population: 9000000 },
-  { name: 'Tokyo', country: 'Japan', lat: 35.6762, lon: 139.6503, population: 14000000 },
   { name: 'Cairo', country: 'Egypt', lat: 30.0444, lon: 31.2357, population: 10000000 },
-  { name: 'São Paulo', country: 'Brazil', lat: -23.5505, lon: -46.6333, population: 12300000 },
 ]
+
+// ─── Query Validator — Rejects garbage, numbers-only, symbols ────────────────
+export function isValidCityQuery(query: string): boolean {
+  const trimmed = query.trim()
+  if (trimmed.length < 2) return false
+  const letters = trimmed.match(/[\p{L}]/gu)
+  return Boolean(letters && letters.length >= 2)
+}
 
 // ─── Get exact current-hour reading from hourly series ────────────────────────
 export function getCurrentHourReading(readings: AqiReading[]): AqiReading | null {
@@ -271,8 +279,8 @@ export async function searchGlobalCities(query: string): Promise<Array<{
   lon: number
   population?: number
 }>> {
+  if (!isValidCityQuery(query)) return []
   const trimmed = query.trim()
-  if (!trimmed || trimmed.length < 2) return []
 
   let rawList: Array<{ name: string; country?: string; admin1?: string; latitude: number; longitude: number; population?: number }> = []
 
