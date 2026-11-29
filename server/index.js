@@ -201,9 +201,12 @@ const server = http.createServer(async (req, res) => {
       return
     }
     try {
-      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name.trim())}&count=6&language=en&format=json`
+      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name.trim())}&count=10&language=en&format=json`
       const response = await fetch(geoUrl)
       const data = await response.json()
+      if (Array.isArray(data.results)) {
+        data.results.sort((a, b) => (b.population || 0) - (a.population || 0))
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(data))
     } catch (err) {

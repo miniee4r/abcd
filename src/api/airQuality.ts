@@ -116,15 +116,33 @@ export function getCurrentCoords(): Promise<{ lat: number; lon: number }> {
 
 // ─── Popular global cities with worldwide coverage ───────────────────────────
 export const POPULAR_CITIES = [
-  { name: 'New Delhi', country: 'India', lat: 28.6139, lon: 77.2090 },
-  { name: 'Lahore', country: 'Pakistan', lat: 31.5204, lon: 74.3587 },
-  { name: 'Beijing', country: 'China', lat: 39.9042, lon: 116.4074 },
-  { name: 'New York', country: 'USA', lat: 40.7128, lon: -74.0060 },
-  { name: 'London', country: 'UK', lat: 51.5074, lon: -0.1278 },
-  { name: 'Tokyo', country: 'Japan', lat: 35.6762, lon: 139.6503 },
-  { name: 'Cairo', country: 'Egypt', lat: 30.0444, lon: 31.2357 },
-  { name: 'São Paulo', country: 'Brazil', lat: -23.5505, lon: -46.6333 },
+  { name: 'New Delhi', country: 'India', lat: 28.6139, lon: 77.2090, population: 33800000 },
+  { name: 'Lahore', country: 'Pakistan', lat: 31.5204, lon: 74.3587, population: 13500000 },
+  { name: 'Beijing', country: 'China', lat: 39.9042, lon: 116.4074, population: 21500000 },
+  { name: 'Dhaka', country: 'Bangladesh', lat: 23.8103, lon: 90.4125, population: 22000000 },
+  { name: 'Mumbai', country: 'India', lat: 19.0760, lon: 72.8777, population: 21000000 },
+  { name: 'New York', country: 'USA', lat: 40.7128, lon: -74.0060, population: 8800000 },
+  { name: 'London', country: 'UK', lat: 51.5074, lon: -0.1278, population: 9000000 },
+  { name: 'Tokyo', country: 'Japan', lat: 35.6762, lon: 139.6503, population: 14000000 },
+  { name: 'Cairo', country: 'Egypt', lat: 30.0444, lon: 31.2357, population: 10000000 },
+  { name: 'São Paulo', country: 'Brazil', lat: -23.5505, lon: -46.6333, population: 12300000 },
 ]
+
+// ─── Get exact current-hour reading from hourly series ────────────────────────
+export function getCurrentHourReading(readings: AqiReading[]): AqiReading | null {
+  if (!readings || readings.length === 0) return null
+  const now = Date.now()
+  let closest = readings[0]
+  let minDiff = Infinity
+  for (const r of readings) {
+    const diff = Math.abs(new Date(r.time).getTime() - now)
+    if (diff < minDiff) {
+      minDiff = diff
+      closest = r
+    }
+  }
+  return closest
+}
 
 // ─── Worldwide City Search & Geocoding — Open-Meteo ──────────────────────────
 export async function searchGlobalCities(query: string): Promise<Array<{
@@ -133,9 +151,12 @@ export async function searchGlobalCities(query: string): Promise<Array<{
   admin1?: string
   lat: number
   lon: number
+  population?: number
 }>> {
   const trimmed = query.trim()
   if (!trimmed || trimmed.length < 2) return []
+
+  let rawList: Array<{ name: string; country?: string; admin1?: string; latitude: number; longitude: number; population?: number }> = []
 
   // 1. Try backend proxy
   try {
@@ -143,13 +164,7 @@ export async function searchGlobalCities(query: string): Promise<Array<{
     if (res.ok) {
       const data = await res.json()
       if (Array.isArray(data.results)) {
-        return data.results.map((r: { name: string; country?: string; admin1?: string; latitude: number; longitude: number }) => ({
-          name: r.name,
-          country: r.country || '',
-          admin1: r.admin1 || '',
-          lat: r.latitude,
-          lon: r.longitude,
-        }))
+        rawList = data.results
       }
     }
   } catch {
@@ -157,20 +172,30 @@ export async function searchGlobalCities(query: string): Promise<Array<{
   }
 
   // 2. Direct Open-Meteo Geocoding
-  try {
-    const directUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=6&language=en&format=json`
-    const res = await fetch(directUrl)
-    if (!res.ok) return []
-    const data = await res.json()
-    if (!Array.isArray(data.results)) return []
-    return data.results.map((r: { name: string; country?: string; admin1?: string; latitude: number; longitude: number }) => ({
-      name: r.name,
-      country: r.country || '',
-      admin1: r.admin1 || '',
-      lat: r.latitude,
-      lon: r.longitude,
-    }))
-  } catch {
-    return []
+  if (rawList.length === 0) {
+    try {
+      const directUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmed)}&count=10&language=en&format=json`
+      const res = await fetch(directUrl)
+      if (res.ok) {
+        const data = await res.json()
+        if (Array.isArray(data.results)) {
+          rawList = data.results
+        }
+      }
+    } catch {
+      return []
+    }
   }
+
+  // Sort by population descending so major, relevant cities appear first
+  const sorted = rawList.sort((a, b) => (b.population || 0) - (a.population || 0))
+
+  return sorted.slice(0, 8).map((r) => ({
+    name: r.name,
+    country: r.country || '',
+    admin1: r.admin1 || '',
+    lat: r.latitude,
+    lon: r.longitude,
+    population: r.population,
+  }))
 }

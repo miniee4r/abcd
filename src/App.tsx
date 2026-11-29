@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import type { AqiReading, FamilyPersona } from './api/types'
-import { fetchAirQuality, getCurrentCoords } from './api/airQuality'
+import { fetchAirQuality, getCurrentCoords, getCurrentHourReading } from './api/airQuality'
 import { scorePersona, DEFAULT_PERSONA } from './core/personaEngine'
 import { buildDailyRoutine } from './core/routineOptimizer'
 import { calculateImpact } from './core/impactCalculator'
@@ -26,7 +26,7 @@ export default function App() {
   const impactMetrics = readings.length > 0
     ? calculateImpact(readings, 2, routine?.safeWindows.length ?? 0, ['carToPublicTransit'])
     : null
-  const currentReading = readings[0] ?? null
+  const currentReading = getCurrentHourReading(readings) || readings[0] || null
 
   const loadData = useCallback(async () => {
     setLoading(true)

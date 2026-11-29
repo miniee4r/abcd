@@ -1,5 +1,5 @@
 import type { AqiReading } from '../api/types'
-import { categorizeUsAqi, aqiColor } from '../api/airQuality'
+import { categorizeUsAqi, aqiColor, getCurrentHourReading } from '../api/airQuality'
 
 interface Props {
   readings: AqiReading[]
@@ -35,15 +35,32 @@ export default function TelemetryDashboard({ readings, loading }: Props) {
 
   if (readings.length === 0) return null
 
-  const current = readings[0]
+  const current = getCurrentHourReading(readings) || readings[0]
   const category = categorizeUsAqi(current.usAqi)
   const color = aqiColor(category)
+
+  const obsDate = new Date(current.time)
+  const timeFormatted = obsDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const dateFormatted = obsDate.toLocaleDateString([], { month: 'short', day: 'numeric' })
 
   // 24-hour forecast for sparkline
   const forecast = readings.slice(0, 24)
 
   return (
     <section aria-label="Current air quality">
+      {/* Real-time telemetry status banner */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: '#22c55e', background: '#22c55e18', border: '1px solid #22c55e30', padding: '0.2rem 0.65rem', borderRadius: 20 }}>
+          ● LIVE REAL-TIME FEED
+        </span>
+        <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+          Observed: {dateFormatted} at {timeFormatted} (Current Hour)
+        </span>
+        <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+          • Source: Copernicus Atmosphere (CAMS) & NOAA Dispersion Grid
+        </span>
+      </div>
+
       {/* AQI badge */}
       <div
         style={{

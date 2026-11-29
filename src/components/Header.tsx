@@ -17,7 +17,7 @@ export default function Header({
   loading,
 }: HeaderProps) {
   const [query, setQuery] = useState('')
-  const [results, setResults] = useState<Array<{ name: string; country: string; admin1?: string; lat: number; lon: number }>>([])
+  const [results, setResults] = useState<Array<{ name: string; country: string; admin1?: string; lat: number; lon: number; population?: number }>>([])
   const [searching, setSearching] = useState(false)
   const [showDropdown, setShowDropdown] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -179,7 +179,14 @@ export default function Header({
                     onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-2)' }}
                     onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent' }}
                   >
-                    <span><strong>{city.name}</strong>{city.admin1 ? `, ${city.admin1}` : ''}, {city.country}</span>
+                    <span>
+                      <strong>{city.name}</strong>{city.admin1 ? `, ${city.admin1}` : ''}, {city.country}
+                      {city.population ? (
+                        <span style={{ marginLeft: 6, fontSize: '0.72rem', color: '#60a5fa', background: '#3b82f620', padding: '0.1rem 0.45rem', borderRadius: 10, fontWeight: 500 }}>
+                          {city.population >= 1_000_000 ? `${(city.population / 1_000_000).toFixed(1)}M` : `${Math.round(city.population / 1_000)}k`}
+                        </span>
+                      ) : null}
+                    </span>
                     <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{city.lat.toFixed(2)}, {city.lon.toFixed(2)}</span>
                   </button>
                 ))}
